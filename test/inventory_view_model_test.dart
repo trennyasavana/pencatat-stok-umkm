@@ -52,7 +52,9 @@ void main() {
         qty: 4,
       );
 
-      final outMutation = viewModel.allMutations.first;
+      final outMutation = viewModel.allMutations.firstWhere(
+        (m) => m.type == MutationType.outStock,
+      );
       final rejectedUpdate = await viewModel.updateMutation(
         existing: outMutation,
         type: MutationType.outStock,
@@ -66,7 +68,11 @@ void main() {
     });
 
     test('menolak penghapusan mutasi masuk jika menyisakan stok negatif', () async {
-      await viewModel.addProduct(name: 'Minyak Goreng', unit: 'liter', minStock: 2);
+      await viewModel.addProduct(
+        name: 'Minyak Goreng',
+        unit: 'liter',
+        minStock: 2,
+      );
       final productId = viewModel.allProducts.first.id!;
 
       await viewModel.addMutation(
@@ -94,7 +100,32 @@ void main() {
     });
   });
 
-  group('Perubahan state ViewModel dan penyimpanan Repository', () {
+  group('Integritas relasi dan pengelolaan barang', () {
+    test('menolak hapus barang yang masih memiliki riwayat mutasi', () async {
+      await viewModel.addProduct(name: 'Beras', unit: 'kg', minStock: 5);
+      await viewModel.addProduct(name: 'Garam', unit: 'pcs', minStock: 2);
+
+      final beras = viewModel.allProducts.firstWhere((p) => p.name == 'Beras');
+      final garam = viewModel.allProducts.firstWhere((p) => p.name == 'Garam');
+
+      await viewModel.addMutation(
+        productId: beras.id!,
+        type: MutationType.inStock,
+        qty: 10,
+      );
+
+      final deletedWithHistory = await viewModel.deleteProduct(beras.id!);
+      expect(deletedWithHistory, isFalse);
+      expect(viewModel.errorMessage, isNotNull);
+      expect(viewModel.productById(beras.id!), isNotNull);
+
+      final deletedClean = await viewModel.deleteProduct(garam.id!);
+      expect(deletedClean, isTrue);
+      expect(viewModel.productById(garam.id!), isNull);
+    });
+  });
+
+  group('Perubahan state ViewModel, filter, dan penyimpanan Repository', () {
     test('memperbarui stok, ringkasan, dan daftar mutasi setelah mutasi ditambahkan', () async {
       await viewModel.addProduct(name: 'Teh Celup', unit: 'box', minStock: 5);
       final productId = viewModel.allProducts.first.id!;
@@ -129,8 +160,30 @@ void main() {
       expect(viewModel.lowStockCount, 1);
       expect(viewModel.allMutations.length, 2);
 
-      final storedMutations = await repository.getMutations(productId: productId);
+      final storedMutations =
+          await repository.getMutations(productId: productId);
       expect(storedMutations.length, 2);
+    });
+
+    test('menyaring daftar barang berdasarkan pencarian dan stok menipis', () async {
+      await viewModel.addProduct(name: 'Kopi Robusta', unit: 'pack', minStock: 5);
+      await viewModel.addProduct(name: 'Gula Aren', unit: 'kg', minStock: 3);
+
+      final gula = viewModel.allProducts.firstWhere((p) => p.name == 'Gula Aren');
+      await viewModel.addMutation(
+        productId: gula.id!,
+        type: MutationType.inStock,
+        qty: 10,
+      );
+
+      viewModel.setOnlyLowStock(true);
+      expect(viewModel.filteredProducts.length, 1);
+      expect(viewModel.filteredProducts.first.name, 'Kopi Robusta');
+
+      viewModel.resetProductFilters();
+      viewModel.setSearchQuery('gula');
+      expect(viewModel.filteredProducts.length, 1);
+      expect(viewModel.filteredProducts.first.name, 'Gula Aren');
     });
   });
 }

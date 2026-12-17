@@ -28,25 +28,7 @@ class InMemoryStockRepository implements StockRepository {
     return product.copyWith(currentStock: stock);
   }
 
-  @override
-  Future<List<Product>> getProducts() async {
-    final list = _products.map(_attachCurrentStock).toList();
-    list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    return list;
-  }
-
-  @override
-  Future<Product?> getProductById(int productId) async {
-    try {
-      final found = _products.firstWhere((p) => p.id == productId);
-      return _attachCurrentStock(found);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  @override
-  Future<int> addProduct(Product product) async {
+  void _validateProductFields(Product product) {
     if (product.name.trim().isEmpty) {
       throw const StockValidationException('Nama barang wajib diisi.');
     }
@@ -58,6 +40,28 @@ class InMemoryStockRepository implements StockRepository {
         'Batas stok minimum tidak boleh kurang dari 0.',
       );
     }
+  }
+
+  @override
+  Future<List<Product>> getProducts() async {
+    final list = _products.map(_attachCurrentStock).toList();
+    list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
+  }
+
+  @override
+  Future<Product?> getProductById(int productId) async {
+    for (final product in _products) {
+      if (product.id == productId) {
+        return _attachCurrentStock(product);
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<int> addProduct(Product product) async {
+    _validateProductFields(product);
 
     final id = _nextProductId++;
     final saved = product.copyWith(
@@ -74,17 +78,7 @@ class InMemoryStockRepository implements StockRepository {
     if (product.id == null) {
       throw const StockValidationException('ID barang tidak valid.');
     }
-    if (product.name.trim().isEmpty) {
-      throw const StockValidationException('Nama barang wajib diisi.');
-    }
-    if (product.unit.trim().isEmpty) {
-      throw const StockValidationException('Satuan barang wajib diisi.');
-    }
-    if (product.minStock < 0) {
-      throw const StockValidationException(
-        'Batas stok minimum tidak boleh kurang dari 0.',
-      );
-    }
+    _validateProductFields(product);
 
     final index = _products.indexWhere((p) => p.id == product.id);
     if (index == -1) {
@@ -101,12 +95,18 @@ class InMemoryStockRepository implements StockRepository {
 
   @override
   Future<void> deleteProduct(int productId) async {
+    final exists = _products.any((p) => p.id == productId);
+    if (!exists) {
+      throw const StockValidationException('Barang tidak ditemukan.');
+    }
+
     final hasMutation = _mutations.any((m) => m.productId == productId);
     if (hasMutation) {
       throw const StockValidationException(
         'Barang tidak bisa dihapus karena sudah memiliki riwayat mutasi stok.',
       );
     }
+
     _products.removeWhere((p) => p.id == productId);
   }
 
@@ -116,7 +116,13 @@ class InMemoryStockRepository implements StockRepository {
         ? List<StockMutation>.from(_mutations)
         : _mutations.where((m) => m.productId == productId).toList();
 
-    filtered.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    filtered.sort((a, b) {
+      final dateCmp = b.createdAt.compareTo(a.createdAt);
+      if (dateCmp != 0) {
+        return dateCmp;
+      }
+      return (b.id ?? 0).compareTo(a.id ?? 0);
+    });
     return filtered;
   }
 
@@ -131,8 +137,8 @@ class InMemoryStockRepository implements StockRepository {
       throw const StockValidationException('Barang terkait tidak ditemukan.');
     }
 
-    final projectedStock = _calculateStockForProduct(mutation.productId) +
-        mutation.signedDelta;
+    final projectedStock =
+        _calculateStockForProduct(mutation.productId) + mutation.signedDelta;
     if (projectedStock < 0) {
       throw StockValidationException(
         'Stok tidak mencukupi. Sisa stok tidak boleh kurang dari 0 (hasil simulasi: $projectedStock).',
@@ -159,17 +165,26 @@ class InMemoryStockRepository implements StockRepository {
       throw const StockValidationException('Data mutasi tidak ditemukan.');
     }
 
+    final productExists = _products.any((p) => p.id == mutation.productId);
+    if (!productExists) {
+      throw const StockValidationException('Barang terkait tidak ditemukan.');
+    }
+
+    final original = _mutations[index];
     final simulated = List<StockMutation>.from(_mutations);
     simulated[index] = mutation.copyWith(note: mutation.note.trim());
 
-    final projectedStock = _calculateStockForProduct(
-      mutation.productId,
-      customMutations: simulated,
-    );
-    if (projectedStock < 0) {
-      throw StockValidationException(
-        'Perubahan mutasi ditolak karena membuat stok menjadi negatif ($projectedStock).',
+    final affectedProductIds = {original.productId, mutation.productId};
+    for (final pid in affectedProductIds) {
+      final projectedStock = _calculateStockForProduct(
+        pid,
+        customMutations: simulated,
       );
+      if (projectedStock < 0) {
+        throw StockValidationException(
+          'Perubahan mutasi ditolak karena membuat stok menjadi negatif ($projectedStock).',
+        );
+      }
     }
 
     _mutations[index] = simulated[index];
