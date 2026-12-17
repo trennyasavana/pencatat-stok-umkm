@@ -1,9 +1,10 @@
 enum MutationType {
-  inStock('IN'),
-  outStock('OUT');
+  inStock('IN', 'Stok Masuk'),
+  outStock('OUT', 'Stok Keluar');
 
   final String code;
-  const MutationType(this.code);
+  final String label;
+  const MutationType(this.code, this.label);
 
   static MutationType fromCode(String code) {
     return code.toUpperCase() == 'OUT'
@@ -62,13 +63,28 @@ class StockMutation {
 
   factory StockMutation.fromMap(Map<String, dynamic> map) {
     return StockMutation(
-      id: map['id'] as int?,
-      productId: (map['product_id'] as int?) ?? 0,
+      id: (map['id'] as num?)?.toInt(),
+      productId: (map['product_id'] as num?)?.toInt() ?? 0,
       type: MutationType.fromCode((map['type'] as String?) ?? 'IN'),
-      qty: (map['qty'] as int?) ?? 0,
+      qty: (map['qty'] as num?)?.toInt() ?? 0,
       note: (map['note'] as String?) ?? '',
       createdAt: DateTime.tryParse((map['created_at'] as String?) ?? '') ??
           DateTime.now(),
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is StockMutation &&
+            other.id == id &&
+            other.productId == productId &&
+            other.type == type &&
+            other.qty == qty &&
+            other.note == note &&
+            other.createdAt == createdAt);
+  }
+
+  @override
+  int get hashCode => Object.hash(id, productId, type, qty, note, createdAt);
 }

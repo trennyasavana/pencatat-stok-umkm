@@ -45,15 +45,32 @@ class Product {
     };
   }
 
-  factory Product.fromMap(Map<String, dynamic> map, {int currentStock = 0}) {
+  factory Product.fromMap(Map<String, dynamic> map, {int? currentStock}) {
     return Product(
-      id: map['id'] as int?,
+      id: (map['id'] as num?)?.toInt(),
       name: (map['name'] as String?) ?? '',
       unit: (map['unit'] as String?) ?? 'pcs',
-      minStock: (map['min_stock'] as int?) ?? 0,
-      currentStock: currentStock,
+      minStock: (map['min_stock'] as num?)?.toInt() ?? 0,
+      currentStock:
+          currentStock ?? (map['current_stock'] as num?)?.toInt() ?? 0,
       createdAt: DateTime.tryParse((map['created_at'] as String?) ?? '') ??
           DateTime.now(),
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is Product &&
+            other.id == id &&
+            other.name == name &&
+            other.unit == unit &&
+            other.minStock == minStock &&
+            other.currentStock == currentStock &&
+            other.createdAt == createdAt);
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, unit, minStock, currentStock, createdAt);
 }
